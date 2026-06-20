@@ -8633,6 +8633,22 @@ fn dock_activity_buttons(dock: &Entity<Dock>, window: &Window, cx: &App) -> Vec<
         .collect()
 }
 
+/// A fixed activity-bar button that dispatches a one-off action (project search,
+/// settings, …) instead of toggling a dock panel. The action is handled wherever
+/// it's registered (e.g. the `search` crate registers `DeploySearch` on the
+/// workspace), reached by bubbling up from this button in the element tree.
+fn activity_action_button(
+    id: &'static str,
+    icon: IconName,
+    tooltip: &'static str,
+    action: Box<dyn gpui::Action>,
+) -> impl IntoElement {
+    IconButton::new(id, icon)
+        .icon_size(IconSize::Small)
+        .tooltip(ui::Tooltip::text(tooltip))
+        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+}
+
 /// The far-left vertical activity bar — a JetBrains/VS Code-style strip that Zed
 /// lacks by default (dock toggles normally live in the status bar). It is a
 /// standalone entity (like `PanelButtons`) ON PURPOSE: its render must run OUTSIDE
@@ -8670,6 +8686,9 @@ impl Render for ActivityBar {
         top.extend(dock_activity_buttons(&self.right_dock, window, cx));
         let bottom = dock_activity_buttons(&self.bottom_dock, window, cx);
 
+        // A thin separator used to visually group the bar's sections.
+        let divider = || div().w(px(20.)).h(px(1.)).bg(border);
+
         v_flex()
             .h_full()
             .flex_none()
@@ -8680,9 +8699,25 @@ impl Render for ActivityBar {
             .bg(bar_bg)
             .border_r_1()
             .border_color(border)
+            // ── top: search, then one button per left/right dock panel ──
+            .child(activity_action_button(
+                "activity-search",
+                IconName::MagnifyingGlass,
+                "Search project",
+                Box::new(crate::pane::DeploySearch::default()),
+            ))
+            .child(divider())
             .children(top)
             .child(div().flex_1())
+            // ── bottom: bottom-dock panels, then a settings gear ──
             .children(bottom)
+            .child(divider())
+            .child(activity_action_button(
+                "activity-settings",
+                IconName::Settings,
+                "Settings",
+                Box::new(zed_actions::OpenSettings::default()),
+            ))
     }
 }
 
