@@ -366,6 +366,7 @@ impl Render for TitleBar {
                 })
                 .gap_1()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(self.render_run_debug_controls())
                 .child(self.render_call_controls(window, cx))
                 .children(self.render_connection_status(status, cx))
                 .child(self.update_version.clone())
@@ -434,6 +435,31 @@ impl Render for TitleBar {
 }
 
 impl TitleBar {
+    /// CLion-style Run/Debug controls for the top toolbar (right side).
+    /// Run ▶ opens the task runner; Debug 🐞 opens the debugger panel.
+    fn render_run_debug_controls(&self) -> impl IntoElement {
+        h_flex()
+            .gap_0p5()
+            .child(
+                IconButton::new("title-bar-run", IconName::TriangleRight)
+                    .icon_color(Color::Success)
+                    .tooltip(Tooltip::text("Run task"))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(zed_actions::Spawn::modal().boxed_clone(), cx);
+                    }),
+            )
+            .child(
+                IconButton::new("title-bar-debug", IconName::Debug)
+                    .tooltip(Tooltip::text("Debug"))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(
+                            zed_actions::debug_panel::ToggleFocus.boxed_clone(),
+                            cx,
+                        );
+                    }),
+            )
+    }
+
     pub fn new(
         id: impl Into<ElementId>,
         workspace: &Workspace,

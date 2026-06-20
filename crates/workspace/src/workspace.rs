@@ -49,7 +49,7 @@ use client::{
     proto::{self, ErrorCode, PanelId, PeerId},
 };
 use collections::{HashMap, HashSet, TypeIdHashMap, hash_map};
-use dock::{Dock, DockPosition, PanelButtons, PanelHandle, RESIZE_HANDLE_SIZE};
+use dock::{Dock, DockPosition, PanelHandle, RESIZE_HANDLE_SIZE};
 use fs::Fs;
 use futures::{
     Future, FutureExt, StreamExt,
@@ -1364,7 +1364,9 @@ pub struct Workspace {
     left_dock: Entity<Dock>,
     bottom_dock: Entity<Dock>,
     right_dock: Entity<Dock>,
-    activity_bar: Entity<ActivityBar>,
+    activity_bar_left: Entity<ActivityBar>,
+    activity_bar_right: Entity<ActivityBar>,
+    activity_bar_bottom: Entity<ActivityBar>,
     panes: Vec<Entity<Pane>>,
     panes_by_item: HashMap<EntityId, WeakEntity<Pane>>,
     active_pane: Entity<Pane>,
@@ -1727,23 +1729,37 @@ impl Workspace {
         let left_dock = Dock::new(DockPosition::Left, modal_layer.clone(), window, cx);
         let bottom_dock = Dock::new(DockPosition::Bottom, modal_layer.clone(), window, cx);
         let right_dock = Dock::new(DockPosition::Right, modal_layer.clone(), window, cx);
-        let left_dock_buttons = cx.new(|cx| PanelButtons::new(left_dock.clone(), cx));
-        let bottom_dock_buttons = cx.new(|cx| PanelButtons::new(bottom_dock.clone(), cx));
-        let right_dock_buttons = cx.new(|cx| PanelButtons::new(right_dock.clone(), cx));
-        let activity_bar = cx.new(|_| {
-            ActivityBar::new(left_dock.clone(), right_dock.clone(), bottom_dock.clone())
+        // Dock toggles live in the left ActivityBar (CLion-style), not the status bar.
+        let activity_bar_left = cx.new(|_| {
+            ActivityBar::new(
+                DockPosition::Left,
+                left_dock.clone(),
+                right_dock.clone(),
+                bottom_dock.clone(),
+            )
+        });
+        let activity_bar_right = cx.new(|_| {
+            ActivityBar::new(
+                DockPosition::Right,
+                left_dock.clone(),
+                right_dock.clone(),
+                bottom_dock.clone(),
+            )
+        });
+        let activity_bar_bottom = cx.new(|_| {
+            ActivityBar::new(
+                DockPosition::Bottom,
+                left_dock.clone(),
+                right_dock.clone(),
+                bottom_dock.clone(),
+            )
         });
         let multi_workspace = window
             .root::<MultiWorkspace>()
             .flatten()
             .map(|mw| mw.downgrade());
         let status_bar = cx.new(|cx| {
-            let mut status_bar =
-                StatusBar::new(&center_pane.clone(), multi_workspace.clone(), window, cx);
-            status_bar.add_left_item(left_dock_buttons, window, cx);
-            status_bar.add_right_item(right_dock_buttons, window, cx);
-            status_bar.add_right_item(bottom_dock_buttons, window, cx);
-            status_bar
+            StatusBar::new(&center_pane.clone(), multi_workspace.clone(), window, cx)
         });
 
         let session_id = app_state.session.read(cx).id().to_owned();
@@ -1821,7 +1837,9 @@ impl Workspace {
             last_active_center_pane: Some(center_pane.downgrade()),
             last_active_view_id: None,
             status_bar,
-            activity_bar,
+            activity_bar_left,
+            activity_bar_right,
+            activity_bar_bottom,
             modal_layer,
             toast_layer,
             titlebar_item: None,
@@ -8658,6 +8676,7 @@ fn activity_action_button(
 /// button per panel (project, git, outline, agent, terminal, …); left/right dock
 /// panels sit at the top, bottom dock panels at the bottom.
 pub struct ActivityBar {
+    position: DockPosition,
     left_dock: Entity<Dock>,
     right_dock: Entity<Dock>,
     bottom_dock: Entity<Dock>,
@@ -8665,11 +8684,13 @@ pub struct ActivityBar {
 
 impl ActivityBar {
     fn new(
+        position: DockPosition,
         left_dock: Entity<Dock>,
         right_dock: Entity<Dock>,
         bottom_dock: Entity<Dock>,
     ) -> Self {
         Self {
+            position,
             left_dock,
             right_dock,
             bottom_dock,
@@ -8682,42 +8703,81 @@ impl Render for ActivityBar {
         let border = cx.theme().colors().border;
         let bar_bg = cx.theme().colors().status_bar_background;
 
-        let mut top = dock_activity_buttons(&self.left_dock, window, cx);
-        top.extend(dock_activity_buttons(&self.right_dock, window, cx));
-        let bottom = dock_activity_buttons(&self.bottom_dock, window, cx);
-
-        // A thin separator used to visually group the bar's sections.
-        let divider = || div().w(px(20.)).h(px(1.)).bg(border);
-
-        v_flex()
-            .h_full()
-            .flex_none()
-            .w(px(44.))
-            .items_center()
-            .gap_1()
-            .py_2()
-            .bg(bar_bg)
-            .border_r_1()
-            .border_color(border)
-            // ── top: search, then one button per left/right dock panel ──
-            .child(activity_action_button(
-                "activity-search",
-                IconName::MagnifyingGlass,
-                "Search project",
-                Box::new(crate::pane::DeploySearch::default()),
-            ))
-            .child(divider())
-            .children(top)
-            .child(div().flex_1())
-            // ── bottom: bottom-dock panels, then a settings gear ──
-            .children(bottom)
-            .child(divider())
-            .child(activity_action_button(
-                "activity-settings",
-                IconName::Settings,
-                "Settings",
-                Box::new(zed_actions::OpenSettings::default()),
-            ))
+        // JetBrains/CLion model: each dock's tool buttons live on a stripe pinned to
+        // THAT dock's edge, so clicking a button opens its panel on the same side.
+        match self.position {
+            // Left edge stripe: project search, left-dock panels, then a settings gear.
+            DockPosition::Left => {
+                let divider = || div().w(px(20.)).h(px(1.)).bg(border);
+                v_flex()
+                    .h_full()
+                    .flex_none()
+                    .w(px(44.))
+                    .items_center()
+                    .gap_1()
+                    .py_2()
+                    .bg(bar_bg)
+                    .border_r_1()
+                    .border_color(border)
+                    .child(activity_action_button(
+                        "activity-search",
+                        IconName::MagnifyingGlass,
+                        "Search project",
+                        Box::new(crate::pane::DeploySearch::default()),
+                    ))
+                    .child(divider())
+                    .children(dock_activity_buttons(&self.left_dock, window, cx))
+                    .child(div().flex_1())
+                    .child(divider())
+                    .child(activity_action_button(
+                        "activity-settings",
+                        IconName::Settings,
+                        "Settings",
+                        Box::new(zed_actions::OpenSettings::default()),
+                    ))
+                    .into_any_element()
+            }
+            // Right edge stripe: one button per right-dock panel (collapses if none).
+            DockPosition::Right => {
+                let buttons = dock_activity_buttons(&self.right_dock, window, cx);
+                if buttons.is_empty() {
+                    div().into_any_element()
+                } else {
+                    v_flex()
+                        .h_full()
+                        .flex_none()
+                        .w(px(44.))
+                        .items_center()
+                        .gap_1()
+                        .py_2()
+                        .bg(bar_bg)
+                        .border_l_1()
+                        .border_color(border)
+                        .children(buttons)
+                        .into_any_element()
+                }
+            }
+            // Bottom edge stripe: one button per bottom-dock panel (collapses if none).
+            DockPosition::Bottom => {
+                let buttons = dock_activity_buttons(&self.bottom_dock, window, cx);
+                if buttons.is_empty() {
+                    div().into_any_element()
+                } else {
+                    h_flex()
+                        .w_full()
+                        .flex_none()
+                        .h(px(30.))
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .bg(bar_bg)
+                        .border_t_1()
+                        .border_color(border)
+                        .children(buttons)
+                        .into_any_element()
+                }
+            }
+        }
     }
 }
 
@@ -8894,8 +8954,8 @@ impl Render for Workspace {
                                 h_flex()
                                     .size_full()
                                     .flex_1()
-                                    .child(self.activity_bar.clone())
-                                    .child(v_flex().flex_1().min_w_0().h_full().child(
+                                    .child(self.activity_bar_left.clone())
+                                    .child(v_flex().flex_1().min_w_0().h_full().child(div().flex().flex_col().flex_1().min_h_0().child(
                                 match bottom_dock_layout {
                                     BottomDockLayout::Full => div()
                                         .flex()
@@ -9136,6 +9196,9 @@ impl Render for Workspace {
                                         )),
                                 }
                                 ))
+                                .child(self.activity_bar_bottom.clone())
+                                )
+                                .child(self.activity_bar_right.clone())
                             })
                             .children(self.zoomed.as_ref().and_then(|view| {
                                 let zoomed_view = view.upgrade()?;
