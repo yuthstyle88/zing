@@ -477,6 +477,12 @@ impl Dock {
         self.is_open
     }
 
+    /// All panel handles registered in this dock, in registration order.
+    /// Used by the workspace activity bar to render one button per panel.
+    pub fn panel_handles(&self) -> impl Iterator<Item = &Arc<dyn PanelHandle>> {
+        self.panel_entries.iter().map(|entry| &entry.panel)
+    }
+
     fn resizable(&self, cx: &App) -> bool {
         !(self.zoom_layer_open || self.modal_layer.read(cx).has_active_modal())
     }

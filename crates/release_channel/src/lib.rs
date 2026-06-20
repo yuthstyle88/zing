@@ -30,10 +30,10 @@ pub static RELEASE_CHANNEL: LazyLock<ReleaseChannel> =
 #[cfg(target_os = "windows")]
 pub fn app_identifier() -> &'static str {
     match *RELEASE_CHANNEL {
-        ReleaseChannel::Dev => "Zed-Editor-Dev",
-        ReleaseChannel::Nightly => "Zed-Editor-Nightly",
-        ReleaseChannel::Preview => "Zed-Editor-Preview",
-        ReleaseChannel::Stable => "Zed-Editor-Stable",
+        ReleaseChannel::Dev => "Zing-Editor-Dev",
+        ReleaseChannel::Nightly => "Zing-Editor-Nightly",
+        ReleaseChannel::Preview => "Zing-Editor-Preview",
+        ReleaseChannel::Stable => "Zing-Editor-Stable",
     }
 }
 
@@ -191,10 +191,10 @@ impl ReleaseChannel {
     /// Returns the display name for this [`ReleaseChannel`].
     pub fn display_name(&self) -> &'static str {
         match self {
-            ReleaseChannel::Dev => "Zed Dev",
-            ReleaseChannel::Nightly => "Zed Nightly",
-            ReleaseChannel::Preview => "Zed Preview",
-            ReleaseChannel::Stable => "Zed",
+            ReleaseChannel::Dev => "Zing Dev",
+            ReleaseChannel::Nightly => "Zing Nightly",
+            ReleaseChannel::Preview => "Zing Preview",
+            ReleaseChannel::Stable => "Zing",
         }
     }
 
@@ -213,10 +213,10 @@ impl ReleaseChannel {
     /// This also has to match the bundle identifier for Zed on macOS.
     pub fn app_id(&self) -> &'static str {
         match self {
-            ReleaseChannel::Dev => "dev.zed.Zed-Dev",
-            ReleaseChannel::Nightly => "dev.zed.Zed-Nightly",
-            ReleaseChannel::Preview => "dev.zed.Zed-Preview",
-            ReleaseChannel::Stable => "dev.zed.Zed",
+            ReleaseChannel::Dev => "dev.zing.Zing-Dev",
+            ReleaseChannel::Nightly => "dev.zing.Zing-Nightly",
+            ReleaseChannel::Preview => "dev.zing.Zing-Preview",
+            ReleaseChannel::Stable => "dev.zing.Zing",
         }
     }
 

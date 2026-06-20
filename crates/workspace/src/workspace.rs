@@ -1364,6 +1364,7 @@ pub struct Workspace {
     left_dock: Entity<Dock>,
     bottom_dock: Entity<Dock>,
     right_dock: Entity<Dock>,
+    activity_bar: Entity<ActivityBar>,
     panes: Vec<Entity<Pane>>,
     panes_by_item: HashMap<EntityId, WeakEntity<Pane>>,
     active_pane: Entity<Pane>,
@@ -1729,6 +1730,9 @@ impl Workspace {
         let left_dock_buttons = cx.new(|cx| PanelButtons::new(left_dock.clone(), cx));
         let bottom_dock_buttons = cx.new(|cx| PanelButtons::new(bottom_dock.clone(), cx));
         let right_dock_buttons = cx.new(|cx| PanelButtons::new(right_dock.clone(), cx));
+        let activity_bar = cx.new(|_| {
+            ActivityBar::new(left_dock.clone(), right_dock.clone(), bottom_dock.clone())
+        });
         let multi_workspace = window
             .root::<MultiWorkspace>()
             .flatten()
@@ -1817,6 +1821,7 @@ impl Workspace {
             last_active_center_pane: Some(center_pane.downgrade()),
             last_active_view_id: None,
             status_bar,
+            activity_bar,
             modal_layer,
             toast_layer,
             titlebar_item: None,
@@ -8599,6 +8604,123 @@ impl Render for DraggedDock {
     }
 }
 
+/// Build one activity-bar icon button per panel registered in `dock`, using the
+/// panel's own icon and dispatching its toggle action on click. The button shows
+/// a toggled (selected) state when that panel is the active panel of an open dock.
+fn dock_activity_buttons(dock: &Entity<Dock>, window: &Window, cx: &App) -> Vec<gpui::AnyElement> {
+    let dock = dock.read(cx);
+    let is_open = dock.is_open();
+    let active_ix = dock.active_panel_index();
+    dock.panel_handles()
+        .enumerate()
+        .filter_map(|(ix, panel)| {
+            let icon = panel.icon(window, cx)?;
+            let active = is_open && Some(ix) == active_ix;
+            let action = panel.toggle_action(window, cx);
+            let name = panel.persistent_name();
+            let tooltip = panel.icon_tooltip(window, cx).unwrap_or(name);
+            Some(
+                IconButton::new(SharedString::from(format!("activity-{name}")), icon)
+                    .icon_size(IconSize::Small)
+                    .toggle_state(active)
+                    .tooltip(ui::Tooltip::text(tooltip))
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(action.boxed_clone(), cx)
+                    })
+                    .into_any_element(),
+            )
+        })
+        .collect()
+}
+
+/// A fixed activity-bar button that dispatches a one-off action (project search,
+/// settings, …) instead of toggling a dock panel. The action is handled wherever
+/// it's registered (e.g. the `search` crate registers `DeploySearch` on the
+/// workspace), reached by bubbling up from this button in the element tree.
+fn activity_action_button(
+    id: &'static str,
+    icon: IconName,
+    tooltip: &'static str,
+    action: Box<dyn gpui::Action>,
+) -> impl IntoElement {
+    IconButton::new(id, icon)
+        .icon_size(IconSize::Small)
+        .tooltip(ui::Tooltip::text(tooltip))
+        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+}
+
+/// The far-left vertical activity bar — a JetBrains/VS Code-style strip that Zed
+/// lacks by default (dock toggles normally live in the status bar). It is a
+/// standalone entity (like `PanelButtons`) ON PURPOSE: its render must run OUTSIDE
+/// the Workspace's update lease, because some panels read the Workspace inside
+/// their `icon()` (e.g. `TerminalPanel`) which would double-lease if rendered
+/// inline during `Workspace::render`. It holds the three docks and renders one
+/// button per panel (project, git, outline, agent, terminal, …); left/right dock
+/// panels sit at the top, bottom dock panels at the bottom.
+pub struct ActivityBar {
+    left_dock: Entity<Dock>,
+    right_dock: Entity<Dock>,
+    bottom_dock: Entity<Dock>,
+}
+
+impl ActivityBar {
+    fn new(
+        left_dock: Entity<Dock>,
+        right_dock: Entity<Dock>,
+        bottom_dock: Entity<Dock>,
+    ) -> Self {
+        Self {
+            left_dock,
+            right_dock,
+            bottom_dock,
+        }
+    }
+}
+
+impl Render for ActivityBar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let border = cx.theme().colors().border;
+        let bar_bg = cx.theme().colors().status_bar_background;
+
+        let mut top = dock_activity_buttons(&self.left_dock, window, cx);
+        top.extend(dock_activity_buttons(&self.right_dock, window, cx));
+        let bottom = dock_activity_buttons(&self.bottom_dock, window, cx);
+
+        // A thin separator used to visually group the bar's sections.
+        let divider = || div().w(px(20.)).h(px(1.)).bg(border);
+
+        v_flex()
+            .h_full()
+            .flex_none()
+            .w(px(44.))
+            .items_center()
+            .gap_1()
+            .py_2()
+            .bg(bar_bg)
+            .border_r_1()
+            .border_color(border)
+            // ── top: search, then one button per left/right dock panel ──
+            .child(activity_action_button(
+                "activity-search",
+                IconName::MagnifyingGlass,
+                "Search project",
+                Box::new(crate::pane::DeploySearch::default()),
+            ))
+            .child(divider())
+            .children(top)
+            .child(div().flex_1())
+            // ── bottom: bottom-dock panels, then a settings gear ──
+            .children(bottom)
+            .child(divider())
+            .child(activity_action_button(
+                "activity-settings",
+                IconName::Settings,
+                "Settings",
+                Box::new(zed_actions::OpenSettings::default()),
+            ))
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         static FIRST_PAINT: AtomicBool = AtomicBool::new(true);
@@ -8769,6 +8891,11 @@ impl Render for Workspace {
                                 ))
                             })
                             .child({
+                                h_flex()
+                                    .size_full()
+                                    .flex_1()
+                                    .child(self.activity_bar.clone())
+                                    .child(v_flex().flex_1().min_w_0().h_full().child(
                                 match bottom_dock_layout {
                                     BottomDockLayout::Full => div()
                                         .flex()
@@ -9008,6 +9135,7 @@ impl Render for Workspace {
                                             cx,
                                         )),
                                 }
+                                ))
                             })
                             .children(self.zoomed.as_ref().and_then(|view| {
                                 let zoomed_view = view.upgrade()?;
