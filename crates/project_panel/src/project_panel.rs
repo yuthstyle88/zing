@@ -5375,6 +5375,7 @@ impl ProjectPanel {
         const GROUP_NAME: &str = "project_entry";
 
         let kind = details.kind;
+        let is_expanded = details.is_expanded;
         let is_sticky = details.sticky.is_some();
         let sticky_index = details.sticky.as_ref().map(|this| this.sticky_index);
         let settings = ProjectPanelSettings::get_global(cx);
@@ -5910,6 +5911,19 @@ impl ProjectPanel {
                             )
                         },
                     )
+                    .when(kind.is_dir(), |this| {
+                        this.child(
+                            h_flex().flex_none().child(
+                                Icon::new(if is_expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .color(Color::Muted)
+                                .size(IconSize::Small),
+                            ),
+                        )
+                    })
                     .child(if let Some(icon) = &icon {
                         if let Some((_, decoration_color)) =
                             entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity)
