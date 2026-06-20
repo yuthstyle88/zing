@@ -8599,6 +8599,59 @@ impl Render for DraggedDock {
     }
 }
 
+impl Workspace {
+    /// Vertical JetBrains/VS Code-style activity bar pinned to the far-left edge.
+    /// Zed has no such bar by default (dock toggles live in the status bar), so this
+    /// is a custom component. Each button toggles a dock open/closed and reflects its
+    /// open state. See `render_activity_bar` injection in `impl Render for Workspace`.
+    fn render_activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let left_open = self.left_dock.read(cx).is_open();
+        let right_open = self.right_dock.read(cx).is_open();
+        let bottom_open = self.bottom_dock.read(cx).is_open();
+        let border = cx.theme().colors().border;
+        let bar_bg = cx.theme().colors().status_bar_background;
+
+        v_flex()
+            .h_full()
+            .flex_none()
+            .w(px(44.))
+            .items_center()
+            .gap_1()
+            .py_2()
+            .bg(bar_bg)
+            .border_r_1()
+            .border_color(border)
+            .child(
+                IconButton::new("activity-bar-project", IconName::FileTree)
+                    .icon_size(IconSize::Small)
+                    .toggle_state(left_open)
+                    .tooltip(ui::Tooltip::text("Project (toggle left dock)"))
+                    .on_click(cx.listener(|workspace, _, window, cx| {
+                        workspace.toggle_dock(DockPosition::Left, window, cx);
+                    })),
+            )
+            .child(
+                IconButton::new("activity-bar-ai", IconName::AiZed)
+                    .icon_size(IconSize::Small)
+                    .toggle_state(right_open)
+                    .tooltip(ui::Tooltip::text("AI Chat (toggle right dock)"))
+                    .on_click(cx.listener(|workspace, _, window, cx| {
+                        workspace.toggle_dock(DockPosition::Right, window, cx);
+                    })),
+            )
+            .child(div().flex_1())
+            .child(
+                IconButton::new("activity-bar-terminal", IconName::Terminal)
+                    .icon_size(IconSize::Small)
+                    .toggle_state(bottom_open)
+                    .tooltip(ui::Tooltip::text("Terminal (toggle bottom dock)"))
+                    .on_click(cx.listener(|workspace, _, window, cx| {
+                        workspace.toggle_dock(DockPosition::Bottom, window, cx);
+                    })),
+            )
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         static FIRST_PAINT: AtomicBool = AtomicBool::new(true);
@@ -8769,6 +8822,11 @@ impl Render for Workspace {
                                 ))
                             })
                             .child({
+                                h_flex()
+                                    .size_full()
+                                    .flex_1()
+                                    .child(self.render_activity_bar(cx))
+                                    .child(v_flex().flex_1().min_w_0().h_full().child(
                                 match bottom_dock_layout {
                                     BottomDockLayout::Full => div()
                                         .flex()
@@ -9008,6 +9066,7 @@ impl Render for Workspace {
                                             cx,
                                         )),
                                 }
+                                ))
                             })
                             .children(self.zoomed.as_ref().and_then(|view| {
                                 let zoomed_view = view.upgrade()?;
